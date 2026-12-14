@@ -1,0 +1,85 @@
+name: Modern PC Windows build
+
+on:
+  push:
+    branches:
+      - modern-pc-input
+      - modern-pc-input-0.7.2
+    tags:
+      - 'v*-modern-pc.*'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check the release tag
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $version = (Get-Content -Raw launcher/package.json | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -notmatch ('^v' + [regex]::Escape($version) + '-modern-pc\.[1-9][0-9]*$')) {
+            throw "Tag must match version $version (for example, v$version-modern-pc.1)."
+          }
+      - name: Install pnpm and ensure NSIS is available
+        shell: pwsh
+        run: |
+          npm install --global pnpm@11.21.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          if (-not (Get-Command makensis.exe -ErrorAction SilentlyContinue) -and -not (Test-Path -LiteralPath $nsis)) {
+            choco install nsis --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Test the release packager
+        shell: powershell
+        run: .\scripts\tests\build-release.ps1
+      - name: Build the Windows ZIP and installer
+        shell: pwsh
+        run: .\scripts\build-release.ps1
+      - name: Test the launcher
+        shell: pwsh
+        run: |
+          pnpm --dir launcher test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --manifest-path launcher/src-tauri/Cargo.toml
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vodka-win64-${{ github.ref_name }}
+          path: |
+            dist/vodka-win64.zip
+            dist/VODKA-Setup.exe
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: vodka-win64-${{ github.ref_name }}
+          path: release
+      - name: Publish the tagged prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd release
+          tr -d '\r' < SHA256SUMS.txt | sha256sum --check
+          gh release create "$GITHUB_REF_NAME" vodka-win64.zip VODKA-Setup.exe SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
+            --title "VODKA $GITHUB_REF_NAME" --notes "Windows build with the LarpCity and VODKA input selector."
