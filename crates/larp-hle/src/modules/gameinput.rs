@@ -22,7 +22,7 @@ use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::ops::Deref;
 use std::ptr::NonNull;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::thread::ThreadId;
 use std::time::{Duration, Instant};
@@ -35,6 +35,40 @@ mod feedback;
 mod haptics;
 pub(crate) mod menumouse;
 pub mod mnk;
+pub mod mouse;
+
+/// Selects the upstream keyboard/mouse engine at process startup.
+pub fn modern_pc() -> bool {
+    static MODERN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *MODERN.get_or_init(|| {
+        !std::env::var("VODKA_INPUT").is_ok_and(|v| v.trim().eq_ignore_ascii_case("vodka"))
+    })
+}
+
+/// Installs the Modern PC camera, map, and vehicle hooks for a supported title.
+///
+/// # Safety
+/// The base must be the mapped image matching the hash, with no title thread running.
+pub unsafe fn install_modern_input(hash: &str, base: usize) {
+    if larp_game::identify(hash).is_none() {
+        return;
+    }
+    // SAFETY: run calls this with the identified mapped image before startup.
+    unsafe {
+        crate::mapmouse::install(base);
+        crate::mousehook::install(base);
+        crate::modern_vehicle::install(hash, base);
+    }
+}
+
+fn window_message(hwnd: *mut std::ffi::c_void, message: u32, wparam: usize, lparam: isize) -> Option<isize> {
+    if modern_pc() {
+        mouse::handle_window_message(hwnd, message, wparam, lparam).then_some(0)
+    } else {
+        mnk::window_message(hwnd, message, wparam, lparam)
+    }
+}
+
 pub mod playstation;
 mod ps5_trigger;
 mod taps;
@@ -47,6 +81,11 @@ pub(crate) use mnk::aim_settings;
 pub(crate) fn f10_open() -> bool {
     mnk::MENU_OPEN.load(Ordering::Relaxed)
 }
+#[cfg(test)]
+pub(crate) fn set_menu_open_for_test(open: bool) {
+    mnk::MENU_OPEN.store(open, Ordering::Relaxed);
+}
+
 mod script;
 mod sdl;
 mod stats;
@@ -321,6 +360,84 @@ trait Source: Send {
 
 type Rumbler = Box<dyn FnMut(usize, Motors) + Send>;
 
+struct PadActivity([AtomicU64; PADS]);
+
+impl PadActivity {
+    const fn new() -> Self { Self([const { AtomicU64::new(0) }; PADS]) }
+
+    /// True at the start of a physical input burst, once per slot until its priority expires.
+    fn observe(&self, slot: usize, pad: &PadState, now: u64) -> bool {
+        if !pad.pressed() {
+            return false;
+        }
+        // A late sample must not shorten the slot's active window.
+        let previous = self.0[slot].fetch_max(now.saturating_add(300_000), Ordering::Relaxed);
+        previous <= now
+    }
+
+    fn gone(&self, slot: usize) { self.0[slot].store(0, Ordering::Relaxed); }
+
+    fn maps_keys(&self, mode: mouse::ControlsMode, ever_used: bool, now: u64) -> bool {
+        match mode {
+            mouse::ControlsMode::Auto => !self.0.iter().any(|until| now < until.load(Ordering::Relaxed)),
+            mouse::ControlsMode::Mnk => true,
+            // Preserve the legacy keyboard stand-in in pad mode.
+            mouse::ControlsMode::Pad => !ever_used,
+        }
+    }
+}
+
+static ACTIVITY: PadActivity = PadActivity::new();
+
+/// Both native HID and packet-based backends reach this before any keyboard mapping.
+fn observe_host_pad(slot: usize, pad: &PadState) {
+    if ACTIVITY.observe(slot, pad, now()) {
+        #[cfg(windows)]
+        mouse::on_controller_gesture();
+    }
+}
+
+fn maps_keys() -> bool {
+    ACTIVITY.maps_keys(mouse::controls_mode(), HOST_PAD_USED.load(Ordering::Relaxed), now())
+}
+
+#[cfg(test)]
+#[test]
+fn a_late_pad_sample_cannot_shorten_an_active_burst() {
+    use mouse::ControlsMode::Auto;
+    let activity = PadActivity::new();
+    let pressed = PadState { buttons: A, ..Default::default() };
+
+    assert!(activity.observe(0, &pressed, 200_000));
+    assert!(!activity.observe(0, &pressed, 100_000));
+    assert!(!activity.maps_keys(Auto, true, 499_999));
+    assert!(activity.maps_keys(Auto, true, 500_000));
+    assert!(activity.observe(0, &pressed, 500_000));
+}
+
+#[cfg(test)]
+#[test]
+fn idle_or_disconnected_pads_hand_mapped_input_back_without_stealing_it_from_another_pad() {
+    use mouse::ControlsMode::{Auto, Mnk, Pad};
+    let activity = PadActivity::new();
+    let pressed = PadState { buttons: A, ..Default::default() };
+    assert!(!activity.observe(0, &PadState { left_x: 0.1, ..Default::default() }, 10));
+    assert!(activity.maps_keys(Auto, false, 10));
+    assert!(activity.observe(0, &pressed, 100));
+    assert!(!activity.maps_keys(Auto, true, 101));
+    assert!(activity.maps_keys(Mnk, true, 101));
+    // Polling a held, unchanged packet renews its priority.
+    assert!(!activity.observe(0, &pressed, 290_100));
+    activity.observe(1, &pressed, 300_000);
+    activity.gone(0);
+    assert!(!activity.maps_keys(Auto, true, 599_999));
+    assert!(activity.maps_keys(Auto, true, 600_000));
+    activity.observe(1, &pressed, 610_000);
+    activity.gone(1);
+    assert!(activity.maps_keys(Auto, true, 610_001));
+    assert!(!activity.maps_keys(Pad, true, 610_001));
+}
+
 fn fallback(keys: &[KeyState]) -> PadState {
     let on = |vk: u8| {
         if keys.iter().any(|k| k.virtual_key == vk) {
@@ -449,6 +566,12 @@ fn menu_held(pad: &PadState, keys: &[KeyState], back: u32) -> u32 {
         .filter(|(vk, _)| keys.iter().any(|k| k.virtual_key == *vk))
         .fold(0, |all, (_, action)| all | action);
     held |= BUTTONS.iter().filter(|(bit, _)| pad.buttons & bit != 0).fold(0, |all, (_, action)| all | action);
+    if modern_pc() && pad.buttons & VIEW != 0
+        && (pad.buttons & MENU != 0
+            || pad.buttons & (LEFT_SHOULDER | RIGHT_SHOULDER) == (LEFT_SHOULDER | RIGHT_SHOULDER))
+    {
+        held |= menu::TOGGLE;
+    }
     // The left stick as a d-pad.
     for (on, action) in [(pad.left_y > 0.5, menu::UP), (pad.left_y < -0.5, menu::DOWN), (pad.left_x < -0.5, menu::LEFT), (pad.left_x > 0.5, menu::RIGHT)] {
         if on {
@@ -558,8 +681,14 @@ fn menu_input(mut pad: PadState, mut keys: Vec<KeyState>, back: crate::settings:
     let (taken, closing) = crate::settings::input_with_pad_ids(held, anything, &raw_vks, back.ids);
     filter_menu_input(&mut pad, &mut keys, back.held, closing);
     mnk::CLOSING_INPUTS.store(closing, Ordering::Release);
-    mnk::MENU_OPEN.store(taken, Ordering::Release);
-    mnk::update_pad_cursor(pad.pressed(), !raw_vks.is_empty());
+    let was_taken = mnk::MENU_OPEN.swap(taken, Ordering::AcqRel);
+    if modern_pc() {
+        if taken && !was_taken {
+            mouse::on_settings_opened();
+        }
+    } else {
+        mnk::update_pad_cursor(pad.pressed(), !raw_vks.is_empty());
+    }
     let holding = larp_gpu::pipeline::holding_input();
     larp_gpu::framewarp::set_menu_locked(taken || holding);
     if taken {
@@ -567,7 +696,12 @@ fn menu_input(mut pad: PadState, mut keys: Vec<KeyState>, back: crate::settings:
     } else {
         if !holding {
             if larp_gpu::framewarp::active() {
-                larp_gpu::framewarp::set_vehicle(!matches!(crate::vehicle::seat(), crate::vehicle::Seat::None));
+                let in_vehicle = if modern_pc() {
+                    crate::modern_vehicle::seat() != crate::modern_vehicle::Seat::None
+                } else {
+                    crate::vehicle::seat() != crate::vehicle::Seat::None
+                };
+                larp_gpu::framewarp::set_vehicle(in_vehicle);
             }
             larp_gpu::framewarp::record_stick(pad.right_x, pad.right_y);
         }
@@ -1567,6 +1701,7 @@ struct State {
     callbacks: Vec<Registration>,
     /// Asynchronous enumerations, delivered by the next poll.
     pending: Vec<Event>,
+    mapped: bool,
     /// Device callbacks running now: token and thread.
     running: Vec<(u64, ThreadId)>,
 }
@@ -1621,6 +1756,7 @@ impl Hub {
                 taps: Default::default(),
                 callbacks: Vec::new(),
                 pending: Vec::new(),
+                mapped: false,
                 running: Vec::new(),
             }),
             returned: Condvar::new(),
@@ -1694,7 +1830,7 @@ impl Hub {
     fn poll(&self, auto: &mut AutoHid, reports: &mut Vec<(u64, PadState)>) {
         stats::poll_begins();
         let mode = playstation::mode();
-        let (mut pads, host_ids, ps_slots, keys, scripted, script_b) = {
+        let (mut pads, host_ids, ps_slots, keys, scripted, script_b, physical) = {
             let asked = Instant::now();
             let mut source = lock(&self.source);
             let wait = asked.elapsed();
@@ -1702,12 +1838,13 @@ impl Hub {
             let pads = samples.map(|sample| sample.map(|(pad, _)| pad));
             let host_ids = samples.map(|sample| sample.map_or(0, |(_, id)| id));
             let ps_slots: [bool; PADS] = std::array::from_fn(|slot| source.pad_is_playstation(slot));
+            let physical = pads;
             let mut scripted = pads[0];
             let script_b = source.apply_script(&mut scripted);
             let typed = Instant::now();
             let keys = source.keys();
             stats::poll_host(wait, typed.elapsed());
-            (pads, host_ids, ps_slots, keys, scripted, script_b)
+            (pads, host_ids, ps_slots, keys, scripted, script_b, physical)
         };
         auto.sample_into(mode, &pads, &ps_slots, reports, playstation::pads_into);
         {
@@ -1727,12 +1864,27 @@ impl Hub {
         let hid = reports.first().copied();
         let hid_ps_pad = hid.map(|(_, pad)| pad);
         let activity = select_host_pads(mode, &mut pads, activity, hid_ps_pad);
+        if modern_pc() {
+            for (slot, pad) in physical.iter().enumerate() {
+                if let Some(pad) = pad {
+                    observe_host_pad(slot, pad);
+                } else if slot != 0 || hid_ps_pad.is_none() {
+                    ACTIVITY.gone(slot);
+                }
+            }
+            if let Some(pad) = hid_ps_pad {
+                observe_host_pad(0, &pad);
+            }
+        }
         if let Some(input) = activity {
             note_input(input);
-            menumouse::on_pad_activity();
-            if !HOST_PAD_USED.load(Ordering::Relaxed) {
-                HOST_PAD_USED.store(true, Ordering::Relaxed);
-                tracing::debug!(?input, "input: a pad is in use, keyboard fallback disabled");
+            if modern_pc() {
+                mouse::note_pad_activity();
+            } else {
+                menumouse::on_pad_activity();
+            }
+            if !HOST_PAD_USED.swap(true, Ordering::Relaxed) {
+                tracing::debug!(?input, "first physical controller activity");
             }
         }
         stats::host_pads(&pads, now());
@@ -1800,13 +1952,30 @@ impl State {
         // when it is on (`mnk`), with a host pad or without; else the fixed
         // table's keys until a host pad has pressed something (with a pad
         // in the user's hands the keyboard is a keyboard).
-        let (typed, retain_taps) = match mnk::sample(&keys, &mut self.taps) {
-            _ if holding => (PadState::default(), false),
-            Some(sample) => (sample.pad, sample.retain_taps),
-            None if HOST_PAD_USED.load(Ordering::Relaxed) => (PadState::default(), false),
-            None => (fallback(&keys), false),
+        let (typed, retain_taps) = if modern_pc() {
+            if !keys.is_empty() {
+                mouse::note_kbm_activity();
+            }
+            let mapped = !holding && !f10_open() && maps_keys();
+            if std::mem::replace(&mut self.mapped, mapped) != mapped {
+                mouse::discard_motion();
+            }
+            if !mapped {
+                (PadState::default(), false)
+            } else if mouse::mnk_enabled() {
+                (mouse::mnk_pad(&keys), mouse::mouse_captured())
+            } else {
+                (fallback(&keys), false)
+            }
+        } else {
+            match mnk::sample(&keys, &mut self.taps) {
+                _ if holding => (PadState::default(), false),
+                Some(sample) => (sample.pad, sample.retain_taps),
+                None if HOST_PAD_USED.load(Ordering::Relaxed) => (PadState::default(), false),
+                None => (fallback(&keys), false),
+            }
         };
-        if !pad.pressed() && (!keys.is_empty() || typed.pressed()) {
+        if (!pad.pressed() || modern_pc()) && (!keys.is_empty() || (!modern_pc() && typed.pressed())) {
             note_input(LastInput::KeyboardMouse);
         }
         let typed = self.taps.poll(typed, retain_taps, now);
@@ -1884,7 +2053,7 @@ type Out = *mut *const c_void;
 /// The DLL's only export (ordinal 1): the input object, static and shared.
 pub extern "system" fn GameInputCreate(out: *mut This) -> HRESULT {
     tracing::debug!("GameInputCreate: called");
-    larp_gpu::on_window_input(mnk::window_message);
+    larp_gpu::on_window_input(window_message);
     if out.is_null() {
         return E_INVALIDARG;
     }

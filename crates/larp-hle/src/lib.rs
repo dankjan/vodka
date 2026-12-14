@@ -14,7 +14,23 @@
 pub mod firstperson;
 mod host;
 pub mod modules;
+#[cfg(windows)]
+mod mapmouse;
+#[cfg(windows)]
+mod modern_vehicle;
+#[cfg(windows)]
+mod mousehook;
+#[cfg(windows)]
+mod namehash;
 pub mod mouselook;
+
+#[cfg(windows)]
+fn hook_return_lost(hook: &str) -> ! {
+    let text = format!("{hook} lost its return address");
+    tracing::error!("{text}");
+    larp_loader::log_crash(&text);
+    std::process::abort();
+}
 pub mod native_actions;
 pub mod population;
 mod registry;

@@ -38,6 +38,15 @@ pub use menu::{
     input_with_keys,
 };
 
+pub(crate) fn is_open() -> bool {
+    crate::modules::gameinput::f10_open()
+}
+
+#[cfg(test)]
+pub(crate) fn set_menu_open_for_test(open: bool) {
+    crate::modules::gameinput::set_menu_open_for_test(open);
+}
+
 /// An option's value: one of its choices, or `None`, the title's own (the
 /// layer's, for one of the layer's options).
 type Pick = Option<usize>;

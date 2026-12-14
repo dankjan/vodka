@@ -1871,17 +1871,21 @@ mod host {
                             touchpad_mode,
                             &packets,
                             click_held,
-                            crate::mouselook::map_active(),
-                            false, // VODKA: no F10 settings overlay
+                            if super::super::modern_pc() { crate::mapmouse::is_map_active() } else { crate::mouselook::map_active() },
+                            crate::settings::is_open(),
                             now,
                         );
                         if out.click_as_menu {
                             apply_split_click(&mut state, create_held);
                         }
-                        // VODKA: the map's touchpad pan and pinch zoom are not
-                        // ported (VODKA's map hooks differ from LarpCity's
-                        // `mapmouse`); on the map the touchpad does nothing.
-                        let _ = (out.map_pan, out.map_zoom);
+                        if super::super::modern_pc() {
+                            if out.map_pan != [0.0, 0.0] {
+                                crate::mapmouse::on_touchpad_drag(out.map_pan[0], out.map_pan[1]);
+                            }
+                            if out.map_zoom != 0 {
+                                crate::mapmouse::on_touchpad_zoom(out.map_zoom);
+                            }
+                        }
                         if out.clear_pulse {
                             pulse_update = Some(None);
                         }
