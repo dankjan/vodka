@@ -54,6 +54,7 @@ export interface LaunchOptions {
   hidePipelineBanner: boolean
   autoMinimize: boolean
   gameLanguage: string
+  inputMode: 'modern' | 'vodka'
   ultrawide: boolean
   disableNativeMods: boolean
   allowTearing: boolean

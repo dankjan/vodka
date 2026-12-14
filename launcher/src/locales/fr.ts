@@ -1,6 +1,9 @@
 // Traduction française du lanceur VODKA.
 // La clé est le texte anglais source ; utilisez les mêmes arguments numérotés ({0}, {1}…) dans la traduction.
 export default {
+  "Keyboard and Mouse Mapping": "Configuration du clavier et de la souris",
+  "Edit LarpCity keys in-game with F10 and VODKA keys in the Keybinds tab.": "Modifiez les touches de LarpCity en jeu avec F10 et celles de VODKA dans l’onglet des raccourcis clavier.",
+  "LarpCity Modern PC": "LarpCity Modern PC",
   "Apply FSR preset": "Appliquer le préréglage FSR",
   "Check setup again after changing the runner or paths.": "Vérifiez de nouveau la configuration après avoir changé la couche de compatibilité ou les chemins.",
   "Check the runner in System before playing.": "Vérifiez la couche de compatibilité dans Système avant de jouer.",

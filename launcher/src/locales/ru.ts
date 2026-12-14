@@ -1,5 +1,8 @@
 // English keys are also the fallback strings used by the launcher.
 export default {
+  "Keyboard and Mouse Mapping": "Назначение клавиш и кнопок мыши",
+  "Edit LarpCity keys in-game with F10 and VODKA keys in the Keybinds tab.": "Настройте клавиши LarpCity в игре через F10, а клавиши VODKA — на вкладке назначения клавиш.",
+  "LarpCity Modern PC": "LarpCity Modern PC",
   "Apply FSR preset": "Применить профиль FSR",
   "Check setup again after changing the runner or paths.": "Проверьте конфигурацию снова после смены слоя совместимости или путей.",
   "Check the runner in System before playing.": "Проверьте слой совместимости в разделе «Система» перед игрой.",

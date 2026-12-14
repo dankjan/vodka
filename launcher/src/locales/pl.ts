@@ -1,4 +1,7 @@
 export default {
+  "Keyboard and Mouse Mapping": "Mapowanie klawiatury i myszy",
+  "Edit LarpCity keys in-game with F10 and VODKA keys in the Keybinds tab.": "Klawisze LarpCity zmienisz w grze klawiszem F10, a klawisze VODKA w zakładce przypisań klawiszy.",
+  "LarpCity Modern PC": "LarpCity Modern PC",
   "Apply FSR preset": "Zastosuj profil FSR",
   "Check setup again after changing the runner or paths.": "Sprawdź konfigurację ponownie po zmianie warstwy zgodności lub ścieżek.",
   "Check the runner in System before playing.": "Sprawdź warstwę zgodności w zakładce System przed rozpoczęciem gry.",

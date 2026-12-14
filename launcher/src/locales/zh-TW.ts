@@ -1,6 +1,9 @@
 // Traditional Chinese launcher translations.
 // Adapted from the Simplified Chinese catalog with OpenCC and Taiwan-specific wording.
 export default {
+  "Keyboard and Mouse Mapping": "鍵盤與滑鼠對應",
+  "Edit LarpCity keys in-game with F10 and VODKA keys in the Keybinds tab.": "在遊戲中按 F10 修改 LarpCity 按鍵，在按鍵綁定分頁修改 VODKA 按鍵。",
+  "LarpCity Modern PC": "LarpCity Modern PC",
   "Apply FSR preset": "套用 FSR 預設",
   "Check setup again after changing the runner or paths.": "變更相容層或路徑後請重新檢查設定。",
   "Check the runner in System before playing.": "開始遊戲前請在「系統」中檢查相容層。",
