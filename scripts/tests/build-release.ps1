@@ -42,6 +42,13 @@ function Assert-PackageFailure([string]$Pattern) {
 try {
     [void][IO.Directory]::CreateDirectory((Split-Path -Parent $packager))
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\build-release.ps1') -Destination $packager
+    $inputShortcuts = [ordered]@{
+        'Play Modern PC.cmd' = 'modern'
+        'Play VODKA compatibility.cmd' = 'vodka'
+    }
+    foreach ($name in $inputShortcuts.Keys) {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot "..\$name") -Destination (Join-Path $fixture "scripts\$name")
+    }
     foreach ($file in @('LICENSE', 'README.md', 'scripts/get-runtimes.ps1', 'crates/larp-ultrawide/CREDITS.txt',
         'crates/larp-gpu/d3d12ma/LICENSE.txt', 'crates/larp-gpu/d3d12ma/NOTICES.txt')) {
         Set-FixtureFile $file 'fixture'
@@ -155,6 +162,16 @@ try {
     if ($sums -ne "$((Get-FileHash -LiteralPath $zip).Hash)  vodka-win64.zip") { throw 'Incorrect sums.' }
     $archive = [IO.Compression.ZipFile]::OpenRead($zip)
     try {
+        foreach ($name in $inputShortcuts.Keys) {
+            $entry = $archive.GetEntry($name)
+            if (!$entry) { throw "Missing input shortcut: $name" }
+            $reader = [IO.StreamReader]::new($entry.Open())
+            try {
+                if (!$reader.ReadToEnd().Contains(('set "VODKA_INPUT={0}"' -f $inputShortcuts[$name]))) {
+                    throw "Wrong input mode in $name"
+                }
+            } finally { $reader.Dispose() }
+        }
         $scripts = @($archive.Entries.FullName -like 'linux/*')
         if (Compare-Object $linux $scripts) { throw "Unexpected Linux files: $scripts" }
         $shaders = @($archive.Entries.FullName -like 'shader-replace/*')
