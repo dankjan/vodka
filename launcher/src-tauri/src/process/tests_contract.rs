@@ -64,7 +64,7 @@ fn play() -> Env {
     env.extend([
         ("LARP_DS_TRIGGER_STRENGTH", "strong"),
         ("LARP_LAZY_PIPELINES", "0"),
-        ("LARP_MNK_BINDINGS", "@/game $ 雪/bindings.ini"),
+        ("VODKA_INPUT", "modern"),
         ("LARP_OVERLAY_THEME", "ember"),
         ("LARP_PERF_OVERLAY", "0"),
         ("LARP_SUBRENDER_WORKERS", "8"),
@@ -123,8 +123,25 @@ fn default_play_command() {
         ],
         play(),
     );
-    assert!(config.paths.game_dir.join("bindings.ini").is_file());
+    assert!(!config.paths.game_dir.join("bindings.ini").exists());
     assert!(config.paths.cache_dir.join("shaders").is_dir());
+}
+
+#[test]
+fn input_shortcut_overrides_the_saved_mode_for_the_play_child() {
+    isolated(
+        |child, _| { child.env("VODKA_INPUT", " MoDeRn "); },
+        |root| {
+            let mut config = fixture(root);
+            config.launch.input_mode = config::InputMode::Vodka;
+            let child = action(&config, root, Kind::Play, false);
+            assert!(child.get_envs().any(|(key, value)| {
+                key == "VODKA_INPUT" && value == Some("modern".as_ref())
+            }));
+            assert!(!config.paths.game_dir.join("bindings.ini").exists());
+            assert_eq!(config.launch.input_mode, config::InputMode::Vodka);
+        },
+    );
 }
 
 #[test]
@@ -150,6 +167,7 @@ fn configured_play_and_balanced_have_distinct_environment_contracts() {
         perf_overlay: true,
         hide_pipeline_banner: true,
         game_language: "pt-BR".into(),
+        input_mode: config::InputMode::Vodka,
         ultrawide: true,
         disable_native_mods: true,
         allow_tearing: false,
@@ -236,6 +254,7 @@ fn configured_play_and_balanced_have_distinct_environment_contracts() {
         ("LARP_SUBRENDER_WORKERS", "5"),
         ("LARP_VSYNC", "1"),
         ("LARP_WEATHER_FIX", "1"),
+        ("VODKA_INPUT", "vodka"),
     ]);
     assert_command(
         &action(&config, root, Kind::Play, false),

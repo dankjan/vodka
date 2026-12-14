@@ -1,5 +1,8 @@
 // Simplified Chinese launcher translations — originally contributed by @megumiss (PR #137).
 export default {
+  "Keyboard and Mouse Mapping": "键盘和鼠标映射",
+  "Edit LarpCity keys in-game with F10 and VODKA keys in the Keybinds tab.": "在游戏内按 F10 修改 LarpCity 按键，在按键绑定选项卡修改 VODKA 按键。",
+  "LarpCity Modern PC": "LarpCity Modern PC",
   "Apply FSR preset": "应用 FSR 预设",
   "Check setup again after changing the runner or paths.": "更改兼容层或路径后请重新检查配置。",
   "Check the runner in System before playing.": "开始游戏前请在“系统”中检查兼容层。",

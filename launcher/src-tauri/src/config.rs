@@ -75,6 +75,36 @@ mod ds_input {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum InputMode {
+    #[default]
+    Modern,
+    Vodka,
+}
+
+impl InputMode {
+    pub(crate) const fn env_value(self) -> &'static str {
+        match self {
+            Self::Modern => "modern",
+            Self::Vodka => "vodka",
+        }
+    }
+
+    pub(crate) fn with_override(self, value: Option<&std::ffi::OsStr>) -> Self {
+        let Some(value) = value.and_then(|value| value.to_str()).map(str::trim) else {
+            return self;
+        };
+        if value.eq_ignore_ascii_case("modern") {
+            Self::Modern
+        } else if value.eq_ignore_ascii_case("vodka") {
+            Self::Vodka
+        } else {
+            self
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct LaunchOptions {
@@ -97,6 +127,7 @@ pub struct LaunchOptions {
     pub hide_pipeline_banner: bool,
     pub auto_minimize: bool,
     pub game_language: String,
+    pub input_mode: InputMode,
     pub ultrawide: bool,
     pub disable_native_mods: bool,
     pub allow_tearing: bool,
@@ -137,6 +168,7 @@ impl Default for LaunchOptions {
             hide_pipeline_banner: false,
             auto_minimize: true,
             game_language: "auto".into(),
+            input_mode: InputMode::default(),
             ultrawide: false,
             disable_native_mods: false,
             allow_tearing: true,

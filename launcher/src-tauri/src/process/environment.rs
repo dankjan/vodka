@@ -213,8 +213,10 @@ pub(super) fn build(
     } else {
         let data = config::data_dir(&paths.data_dir)?;
         child.env("LARP_DATA_DIR", data);
-        let modern_pc = ctx.inherited("VODKA_INPUT").is_some_and(|value| value.eq_ignore_ascii_case("modern"));
-        if !modern_pc {
+        let input_override = std::env::var_os("VODKA_INPUT");
+        let input_mode = launch.input_mode.with_override(input_override.as_deref());
+        child.env("VODKA_INPUT", input_mode.env_value());
+        if input_mode == config::InputMode::Vodka {
             // A moved game folder can leave a stale, automatically saved path (#311).
             // Only a missing file should fall back. Keep reporting invalid or inaccessible paths.
             let saved_bindings = !paths.bindings.as_os_str().is_empty()

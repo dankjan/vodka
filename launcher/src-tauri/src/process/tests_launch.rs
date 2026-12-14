@@ -160,6 +160,28 @@ fn child_env<'a>(child: &'a Command, name: &str) -> Option<&'a std::ffi::OsStr> 
 }
 
 #[test]
+fn input_mode_controls_the_child_and_which_bindings_file_is_used() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let mut config = shader_config(root);
+    let bindings = config.paths.game_dir.join("bindings.ini");
+    fs::write(&bindings, "custom VODKA bindings").unwrap();
+    config.paths.bindings = bindings.clone();
+
+    for (mode, expected_bindings) in [
+        (config::InputMode::Modern, None),
+        (config::InputMode::Vodka, Some(bindings.as_os_str())),
+        (config::InputMode::Modern, None),
+    ] {
+        config.launch.input_mode = mode;
+        let child = prepare_command(&config, root, Kind::Play).unwrap();
+        assert_eq!(child_env(&child, "VODKA_INPUT"), Some(mode.env_value().as_ref()));
+        assert_eq!(child_env(&child, "LARP_MNK_BINDINGS"), expected_bindings);
+    }
+    assert_eq!(fs::read_to_string(&bindings).unwrap(), "custom VODKA bindings");
+}
+
+#[test]
 fn shader_preparation_forwards_the_profile_without_creating_it() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
@@ -299,6 +321,7 @@ fn play_falls_back_only_for_missing_saved_bindings() {
             bindings: root.join("moved").join("bindings.ini"),
             ..Default::default()
         },
+        launch: config::LaunchOptions { input_mode: config::InputMode::Vodka, ..Default::default() },
         ..Default::default()
     };
     let selected = |cfg: &Config| {
@@ -339,6 +362,7 @@ fn play_and_the_keybinds_tab_use_the_same_default_bindings_file() {
             cache_dir: root.join("cache"),
             ..Default::default()
         },
+        launch: config::LaunchOptions { input_mode: config::InputMode::Vodka, ..Default::default() },
         ..Default::default()
     };
     let play = || {

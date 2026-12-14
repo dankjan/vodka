@@ -1,6 +1,9 @@
 // Full Korean (ko) launcher translations for VODKA.
 // English source text is the fallback and the lookup key. Keep numbered placeholders ({0}, {1}, ...) intact.
 export default {
+  "Keyboard and Mouse Mapping": "키보드 및 마우스 키 배치",
+  "Edit LarpCity keys in-game with F10 and VODKA keys in the Keybinds tab.": "LarpCity 키는 게임에서 F10으로, VODKA 키는 키 설정 탭에서 변경하세요.",
+  "LarpCity Modern PC": "LarpCity Modern PC",
   "Apply FSR preset": "FSR 프리셋 적용",
   "Check setup again after changing the runner or paths.": "호환성 계층이나 경로를 변경한 후 설정을 다시 확인하세요.",
   "Check the runner in System before playing.": "플레이하기 전에 시스템에서 호환성 계층을 확인하세요.",

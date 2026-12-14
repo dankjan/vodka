@@ -1,4 +1,7 @@
 export default {
+  "Keyboard and Mouse Mapping": "Klavye ve Fare Tuş Atamaları",
+  "Edit LarpCity keys in-game with F10 and VODKA keys in the Keybinds tab.": "LarpCity tuşlarını oyun içinde F10 ile, VODKA tuşlarını ise Tuş Atamaları sekmesinden düzenleyin.",
+  "LarpCity Modern PC": "LarpCity Modern PC",
   "Apply FSR preset": "FSR ön ayarını uygula",
   "Check setup again after changing the runner or paths.": "Uyumluluk katmanını veya yolları değiştirdikten sonra kurulumu yeniden kontrol edin.",
   "Check the runner in System before playing.": "Oynamadan önce Sistem sekmesinden uyumluluk katmanını kontrol edin.",
