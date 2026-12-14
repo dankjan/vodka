@@ -43,16 +43,24 @@ jobs:
       - name: Test the release packager
         shell: powershell
         run: .\scripts\tests\build-release.ps1
-      - name: Build the Windows ZIP and installer
-        shell: pwsh
-        run: .\scripts\build-release.ps1
       - name: Test the launcher
         shell: pwsh
+        env:
+          # Shell Link returns long targets even when Windows gives tests an 8.3 TEMP path.
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: |
+          pnpm --dir launcher install --frozen-lockfile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm --dir launcher build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm --dir launcher test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --manifest-path launcher/src-tauri/Cargo.toml
           exit $LASTEXITCODE
+      - name: Build the Windows ZIP and installer
+        shell: pwsh
+        run: .\scripts\build-release.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: vodka-win64-${{ github.ref_name }}
