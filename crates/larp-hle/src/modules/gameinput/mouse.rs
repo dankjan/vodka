@@ -537,8 +537,8 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
         key: "horn",
         aliases: &[],
         label: "Horn (in vehicle)",
-        about: "Hold to sound the horn while driving (presses LS; needs keyboard_driving). Replaces that key's on-foot action in a vehicle. Unbound by default.",
-        default_text: "none",
+        about: "Hold to sound the horn while driving (presses LS; needs keyboard_driving). Replaces that key's on-foot action in a vehicle.",
+        default_text: "G",
     },
     ControlMeta {
         key: "radio_wheel",
@@ -721,7 +721,7 @@ struct Bindings {
     /// Held: scales active LT/RT to `soft_trigger_scale` for partial-trigger
     /// minigames (#5553). None unless `soft_trigger` in `controls.ini` names keys.
     soft_trigger_vks: Vec<u8>,
-    /// Held while driving (`keyboard_driving`): sounds the horn (presses LS). None by default.
+    /// Held while driving (`keyboard_driving`): sounds the horn (presses LS). Defaults to G.
     horn_vks: Vec<u8>,
     /// Held while driving: radio / vehicle menu (presses D-pad Left). None by default.
     radio_vks: Vec<u8>,
@@ -1233,7 +1233,7 @@ fn build_bindings(custom: &HashMap<String, String>) -> Bindings {
         right_stick_right: key_for("right_stick_right", b'L'),
         walk_vks: walk_keys(custom),
         soft_trigger_vks: optional_keys("soft_trigger"),
-        horn_vks: optional_keys("horn"),
+        horn_vks: key_for("horn", b'G'),
         radio_vks: optional_keys("radio_wheel"),
         headlights_vks: optional_keys("headlights"),
         left_drag_vks: optional_keys("left_stick_drag"),
@@ -2314,13 +2314,17 @@ pub(crate) fn reset_defaults(profile: Profile) -> Result<PathBuf, String> {
 /// keyboard fallback as well as mouse look.
 pub fn bound_keys() -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
     let cfg = load_config();
-    larp_game::prompts::use_driving_keys(driving_handbrake_keys(&cfg));
+    larp_game::prompts::use_driving_keys(driving_keys(&cfg));
     bound_keys_of(&cfg)
 }
 
-fn driving_handbrake_keys(cfg: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
+fn driving_keys(cfg: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
+    use larp_core::pad::PadControl;
     let key = (cfg.handbrake_vk != 0).then_some(cfg.handbrake_vk);
-    vec![(larp_core::pad::PadControl::A, key.into_iter().collect())]
+    vec![
+        (PadControl::A, key.into_iter().collect()),
+        (PadControl::LeftStick, cfg.horn_vks.clone()),
+    ]
 }
 
 fn bound_keys_of(cfg: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
@@ -3611,10 +3615,12 @@ fn driving_handbrake_active(
         && !cfg.buttons.iter().any(|&(vk, bit)| matches!(bit, UP | DOWN | RIGHT) && bound_vk_held(keys, mb, vk))
 }
 
-fn vehicle_key_caps(handbrake_active: bool) -> larp_game::prompts::KeyCapLayout {
-    // The title's A source is 6. While it is the handbrake, draw its
-    // driving key cap rather than drawing the on-foot Jump key.
-    larp_game::prompts::KeyCapLayout::driving(|source| (handbrake_active && source == 6).then_some(6))
+fn vehicle_key_caps(handbrake_active: bool, horn_active: bool) -> larp_game::prompts::KeyCapLayout {
+    larp_game::prompts::KeyCapLayout::driving(|source| match source {
+        6 if handbrake_active => Some(source), // A
+        10 if horn_active => Some(source),     // Left-stick click
+        _ => None,
+    })
 }
 
 fn eval_buttons(
@@ -4432,7 +4438,10 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
     }
 
     let cinematic = driving && crate::modern_vehicle::uses_camera_or_menu_controls();
-    vehicle_key_caps(driving_handbrake_active(&cfg, keys, mb, driving, cinematic)).show();
+    vehicle_key_caps(
+        driving_handbrake_active(&cfg, keys, mb, driving, cinematic),
+        driving && !cfg.horn_vks.is_empty() && !lb_key_held(&cfg, keys, mb),
+    ).show();
     if !driving {
         WHEEL_PHONE.lock().unwrap_or_else(|e| e.into_inner()).step(Instant::now(), false, false, false, false);
     }
@@ -5017,6 +5026,24 @@ mod tests {
         // On foot H does nothing; driving, H is headlights (X).
         assert_eq!(eval_buttons(&b, &[ks(b'H')], 0, false, false, false), 0);
         assert_eq!(eval_buttons(&b, &[ks(b'H')], 0, true, false, false), X);
+    }
+
+    #[test]
+    fn horn_has_a_separate_default_and_respects_custom_bindings() {
+        use larp_core::pad::PadControl;
+        let cfg = build_bindings(&parse_ini_text("profile = custom\ncrouch = Z\n"));
+        assert_eq!(eval_buttons(&cfg, &[ks(b'G')], 0, true, false, false), LEFT_STICK);
+        assert_eq!(eval_buttons(&cfg, &[ks(b'Z')], 0, false, false, false), LEFT_STICK);
+        assert_eq!(eval_buttons(&cfg, &[ks(0xa2)], 0, true, false, false), 0);
+        assert_eq!(vehicle_key_caps(true, true).driving_label(10), Some(10));
+        assert_eq!(vehicle_key_caps(true, false).driving_label(10), None);
+
+        let custom = build_bindings(&parse_ini_text("horn = H\n"));
+        assert!(driving_keys(&custom).contains(&(PadControl::LeftStick, vec![b'H'])));
+        assert_eq!(eval_buttons(&custom, &[ks(b'G')], 0, true, false, false), 0);
+        assert_eq!(eval_buttons(&custom, &[ks(b'H')], 0, true, false, false), LEFT_STICK);
+        let unbound = build_bindings(&parse_ini_text("horn = none\n"));
+        assert!(unbound.horn_vks.is_empty());
     }
 
     /// 9soqko, 2026-12-09: on a bike, Tab opened the item wheel but Q (its
@@ -5945,7 +5972,7 @@ mod tests {
     fn modern_key_caps_follow_the_driver_handbrake_override() {
         use larp_core::pad::PadControl;
         let cfg = build_bindings(&parse_ini_text("profile = modern\nhandbrake = K\n"));
-        assert_eq!(driving_handbrake_keys(&cfg), vec![(PadControl::A, vec![b'K'])]);
+        assert!(driving_keys(&cfg).contains(&(PadControl::A, vec![b'K'])));
         let keys = bound_keys_of(&cfg);
         assert_eq!(keys.iter().find(|(k, _)| *k == PadControl::A).unwrap().1[0], 0x10);
         assert_eq!(keys.iter().find(|(k, _)| *k == PadControl::X).unwrap().1[0], 0x20);
@@ -5959,7 +5986,7 @@ mod tests {
             (&[][..], false, false, None),
         ] {
             let active = driving_handbrake_active(&cfg, held, 0, driving, cinematic);
-            let layout = vehicle_key_caps(active);
+            let layout = vehicle_key_caps(active, false);
             assert_eq!(layout.driving_label(6), cap);
             assert_eq!(layout.driving_label(7), None);
         }
