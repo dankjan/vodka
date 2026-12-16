@@ -2324,6 +2324,8 @@ fn driving_keys(cfg: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
     vec![
         (PadControl::A, key.into_iter().collect()),
         (PadControl::LeftStick, cfg.horn_vks.clone()),
+        (PadControl::LeftStickUp, vec![LEAN_FORWARD]),
+        (PadControl::LeftStickDown, vec![LEAN_BACK]),
     ]
 }
 
@@ -3588,6 +3590,10 @@ fn normalize_unit_circle(x: f32, y: f32) -> (f32, f32) {
     if len > 1.0 { (x / len, y / len) } else { (x, y) }
 }
 
+// A vehicle can use the same axis for machinery, e.g. the excavator arm.
+const LEAN_FORWARD: u8 = 0x10; // Shift
+const LEAN_BACK: u8 = 0x11; // Ctrl
+
 /// Shift / Ctrl (either side): the lean keys at the wheel.
 fn is_lean_key(vk: u8) -> bool {
     matches!(vk, 0x10 | 0x11 | 0xA0..=0xA3)
@@ -3775,7 +3781,7 @@ fn apply_driving_overrides(
     // keep the left stick (menu up / down) and Shift / Ctrl their bindings.
     // Holding D-pad Up reserves Shift for dialogue instead of vehicle pitch.
     if !cinematic {
-        *left_y = if dpad_up_held(cfg, keys, mb) { 0.0 } else { on(0x10) - on(0x11) };
+        *left_y = if dpad_up_held(cfg, keys, mb) { 0.0 } else { on(LEAN_FORWARD) - on(LEAN_BACK) };
     }
 }
 
@@ -4455,6 +4461,9 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
     let (vehicle_shortcuts, handbrake) =
         vehicle_button_overrides(&cfg, keys, mb, driving, cinematic, direct_active);
     vehicle_key_caps(handbrake, vehicle_shortcuts && !cfg.horn_vks.is_empty()).show();
+    larp_game::prompts::show_driving_stick_y(
+        vehicle_shortcuts && !cinematic && !map_open && !wheel_open && !dpad_up_held(&cfg, keys, mb),
+    );
     if !driving {
         WHEEL_PHONE.lock().unwrap_or_else(|e| e.into_inner()).step(Instant::now(), false, false, false, false);
     }
@@ -5912,6 +5921,23 @@ mod tests {
         assert!(!resolve_keyboard_driving(None, Some("0")));
         assert!(!resolve_keyboard_driving(Some("0"), Some("1")));
         assert!(resolve_keyboard_driving(Some("1"), Some("0")));
+    }
+
+    #[test]
+    fn excavator_labels_match_both_stick_directions_and_keep_foot_movement_keys() {
+        use larp_core::pad::PadControl::{LeftStickUp, LeftStickDown};
+        let cfg = build_bindings(&parse_ini_text("profile = custom\nkeyboard_driving = 1\ncrouch = Ctrl\n"));
+        let drive = driving_keys(&cfg);
+        let foot = bound_keys_of(&cfg);
+        for (axis, vk, movement, y) in [(LeftStickUp, 0x10, b'W', 1.0), (LeftStickDown, 0x11, b'S', -1.0)] {
+            assert!(drive.contains(&(axis, vec![vk])));
+            assert!(foot.iter().any(|(c, keys)| *c == axis && keys.first() == Some(&movement)));
+            let keys = [ks(vk)];
+            let mut buttons = eval_buttons(&cfg, &keys, 0, true, false, false);
+            let (mut lt, mut rt, mut ly) = (0.0, 0.0, 0.0);
+            apply_driving_overrides(&cfg, &keys, 0, false, false, &mut buttons, &mut lt, &mut rt, &mut ly);
+            assert_eq!((buttons, lt, rt, ly), (0, 0.0, 0.0, y));
+        }
     }
 
     #[test]

@@ -13,7 +13,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use larp_core::pad::{
     PadControl, VK_BACK, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_TAB, VK_UP,
@@ -265,6 +265,19 @@ pub fn use_bound_keys(keys: Vec<(PadControl, Vec<u8>)>) -> bool {
 // mapping into the movie's prebuilt labels. Zero selects the usual key cap.
 static DRIVING_KEYS: OnceLock<Vec<(PadControl, Vec<u8>)>> = OnceLock::new();
 static KEY_CAPS: AtomicU64 = AtomicU64::new(0);
+
+// Vertical movement is an axis, separate from the 16 button slots (including
+// stick click). A cached icon must be able to switch back to W/S on foot.
+static DRIVING_STICK_Y: AtomicBool = AtomicBool::new(false);
+const STICK_Y_PROBE: &[u8] = b"larp_look.StickY";
+const STICK_Y_ICONS: [u32; 3] = [12, 13, 18]; // up, down, both
+const STICK_Y_LOOK: usize = LOOKS.len();
+
+pub fn show_driving_stick_y(active: bool) {
+    if DRIVING_STICK_Y.load(Ordering::Relaxed) != active {
+        DRIVING_STICK_Y.store(active, Ordering::Relaxed);
+    }
+}
 // Title icon numbers in 0x3000..0x300f source order.
 const PAD_ICONS: [u32; 16] = [4, 7, 5, 6, 33, 31, 30, 32, 34, 35, 16, 36, 37, 25, 39, 38];
 // The nine classic action sources in native_actions::FOOT. The runtime
@@ -468,7 +481,9 @@ fn cap() -> Contour {
 /// The labels of `keys` placed in the cell, from `glyphs`: in one row, or
 /// in two rows of two keys for four. `None` when a character has no glyph.
 fn label(keys: &[&str], glyphs: &HashMap<char, Glyph>) -> Option<Vec<Contour>> {
-    let rows: Vec<String> = if keys.len() == 4 {
+    let rows: Vec<String> = if keys == ["Shift", "Ctrl"] {
+        vec![keys[0].to_owned(), keys[1].to_owned()]
+    } else if keys.len() == 4 {
         keys.chunks(2).map(<[&str]>::concat).collect()
     } else {
         vec![keys.concat()]
@@ -815,7 +830,11 @@ fn live_classes(abc: &mut Abc, numbers: &[(u32, Vec<Vec<u8>>)]) -> Option<()> {
     }
     // Most icons retain their original three children. Only the small
     // group with alternate key caps needs the rest. No glyph work per frame.
-    for (count, base_name) in [(3, LIVE_BASE), (LOOK_MARKERS.len(), &b"larp_live.GameplayIcon"[..])] {
+    for (count, base_name) in [
+        (3, LIVE_BASE),
+        (STICK_Y_LOOK + 1, &b"larp_live.StickYIcon"[..]),
+        (LOOK_MARKERS.len(), &b"larp_live.GameplayIcon"[..]),
+    ] {
         if !numbers.iter().any(|(_, classes)| classes.len() == count) {
             continue;
         }
@@ -934,7 +953,13 @@ fn live_base(
             let class = abc.class_name(class)?;
             code = code.getlex(class);
         }
-        let probe = if count == 3 { abc.string(LOOK_PROBE) } else { abc.string(&cap_probe(*number)?) };
+        let probe = if count == 3 {
+            abc.string(LOOK_PROBE)
+        } else if STICK_Y_ICONS.contains(number) {
+            abc.string(STICK_Y_PROBE)
+        } else {
+            abc.string(&cap_probe(*number)?)
+        };
         code = code.pushstring(probe).constructsuper(count as u32 + 1).returnvoid();
         let constructor = Body {
             parameters: 0,
@@ -1025,7 +1050,8 @@ pub(crate) fn with_alternates(
             let Some(number) = name.strip_prefix(ICON_CLASS).and_then(|_| icon_number(name)) else {
                 continue;
             };
-            if !matches!(number, 16 | 30..=32 | LITERAL_A_ICON | 35..=37)
+            let stick_y = STICK_Y_ICONS.contains(&number);
+            if !(stick_y || matches!(number, 16 | 30..=32 | LITERAL_A_ICON | 35..=37))
                 || driving_icons & (1 << number) != 0
             {
                 continue;
@@ -1033,9 +1059,9 @@ pub(crate) fn with_alternates(
             let Some((_, shapes)) = icons.icons.iter().find(|&&(n, _)| n == number) else {
                 continue;
             };
-            // A missing key or glyph leaves the original Y picture in this
-            // slot. Only copy it for A when the cap was actually drawn.
-            if number == LITERAL_A_ICON {
+            // Skip undrawn alternatives, including stock layouts without
+            // special driving keys for vertical left-stick movement.
+            if number == LITERAL_A_ICON || stick_y {
                 let Some((_, original)) = read.iter().find(|(style, _)| style.is_none()) else {
                     continue;
                 };
@@ -1073,6 +1099,8 @@ pub(crate) fn with_alternates(
             let mut classes = LOOKS.map(class).to_vec();
             if key_icons & (1 << number) != 0 && PAD_ICONS.contains(&number) {
                 add_gameplay_caps(&mut classes, number, key_icons, driving_icons);
+            } else if STICK_Y_ICONS.contains(&number) && key_icons & driving_icons & (1 << number) != 0 {
+                classes.push(icon_class(DRIVE_PLATFORM, number));
             }
             (number, classes)
         })
@@ -1749,6 +1777,42 @@ mod tests {
         assert_eq!(icon_number(b"icon_1a"), None);
         assert_eq!(icon_number(b""), None);
         assert_eq!(icon_number(b"icon_99999999999"), None);
+    }
+
+    #[test]
+    fn vertical_stick_caps_are_separate_from_rotation_and_require_driving_keys() {
+        use super::{Style, draw_key_caps, labels_for, controls, icon_class, DRIVE_PLATFORM};
+        use larp_formats::gfx::Movie;
+
+        let own = super::playstation::tests::title_like();
+        let normal = [
+            (PadControl::LeftStickUp, vec![b'W']),
+            (PadControl::LeftStickDown, vec![b'S']),
+            (PadControl::LeftStickLeft, vec![b'A']),
+            (PadControl::LeftStickRight, vec![b'D']),
+        ];
+        let drive = [
+            (PadControl::LeftStickUp, vec![0x10]),
+            (PadControl::LeftStickDown, vec![0x11]),
+        ];
+        let vertical = controls(18).unwrap();
+        assert_eq!(labels_for(Some(&normal), vertical).unwrap(), ["W", "S"]);
+        assert_eq!(labels_for(Some(&drive), vertical).unwrap(), ["Shift", "Ctrl"]);
+        assert_eq!(labels_for(Some(&normal), controls(19).unwrap()).unwrap(), ["A", "D"]);
+        let keys = draw_key_caps(&own, &square, &|c| labels_for(Some(&normal), c)).unwrap();
+        let looks: [(Option<Style>, &[u8]); 2] = [(None, &own), (Some(Style::KeyCaps), &keys)];
+        for enabled in [true, false] {
+            let bindings = if enabled { &drive[..] } else { &[] };
+            let driving = draw_key_caps(&own, &square, &|c| labels_for(Some(bindings), c)).unwrap();
+            let combined = super::with_alternates(&keys, &looks, Some(&driving)).unwrap().0;
+            let movie = Movie::parse(&combined).unwrap();
+            let classes = movie.classes().unwrap();
+            for icon in [12, 13, 14, 15, 18, 19] {
+                let name = icon_class(DRIVE_PLATFORM, icon);
+                assert_eq!(classes.iter().any(|(_, c)| *c == name.as_slice()),
+                    enabled && matches!(icon, 12 | 13 | 18), "icon {icon}");
+            }
+        }
     }
 
     #[test]
