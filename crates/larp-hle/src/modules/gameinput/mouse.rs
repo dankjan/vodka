@@ -3689,7 +3689,7 @@ fn eval_buttons(
     // (body / mod shop menus) Shift / Ctrl keep their on-foot bindings too, so
     // Classic PC Ctrl is B (back / exit) there (#3227, #3449; from #3247 by guhttps).
     let lean_key = is_lean_key;
-    let lean_active = driving && !cinematic;
+    let lean_active = in_vehicle && !cinematic;
     let conversation_held = lean_active && dpad_up_held(cfg, keys, mb);
     let mut buttons = cfg
         .buttons
@@ -3781,7 +3781,7 @@ fn apply_driving_overrides(
     // keep the left stick (menu up / down) and Shift / Ctrl their bindings.
     // Holding D-pad Up reserves Shift for dialogue instead of vehicle pitch.
     if !cinematic {
-        *left_y = if dpad_up_held(cfg, keys, mb) { 0.0 } else { on(LEAN_FORWARD) - on(LEAN_BACK) };
+        *left_y = if *buttons & LEFT_SHOULDER != 0 || dpad_up_held(cfg, keys, mb) { 0.0 } else { on(LEAN_FORWARD) - on(LEAN_BACK) };
     }
 }
 
@@ -4522,7 +4522,7 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
             );
         // A held Up belongs to conversation choices. A released Up leaves
         // the inferred phone session in charge of its back binding.
-        apply_wheel_phone_back(&cfg, keys, phone_open && !up_held, &mut buttons, &mut left_y);
+        apply_wheel_phone_back(&cfg, keys, phone_open && !up_held && buttons & LEFT_SHOULDER == 0, &mut buttons, &mut left_y);
     } else if flying {
         apply_flight_overrides(
             &cfg,
@@ -5967,7 +5967,7 @@ mod tests {
         let cfg = build_bindings(&preset_entries(Profile::Modern));
         let (tab, space) = (ks(0x09), ks(0x20));
         for wheel_open in [false, true] {
-            for (key, action) in [(space, X), (ks(b'F'), Y), (ks(b'Q'), RIGHT_SHOULDER)] {
+            for (key, action) in [(ks(0xa0), A), (ks(0xa1), A), (space, X), (ks(b'F'), Y), (ks(b'Q'), RIGHT_SHOULDER)] {
                 let keys = [tab, key];
                 let mut buttons = eval_buttons(&cfg, &keys, 0, true, false, false);
                 let (mut lt, mut rt, mut ly) = (0.0, 0.0, 0.0);
@@ -5975,6 +5975,7 @@ mod tests {
                     &cfg, &keys, 0, wheel_open, false, &mut buttons, &mut lt, &mut rt, &mut ly,
                 );
                 assert_eq!(buttons, LEFT_SHOULDER | action);
+                assert_eq!(ly, 0.0, "loadout actions must not lean the vehicle");
             }
         }
         assert_eq!(eval_buttons(&cfg, &[tab], 0, true, false, false), LEFT_SHOULDER);
