@@ -371,7 +371,12 @@ $stage = Join-Path $dist ('.release-' + [guid]::NewGuid().ToString('N') + '.part
 $payload = Join-Path $stage $package
 $backup = Join-Path $stage 'previous'
 
-$rootFiles = @('vodka.exe', 'vodka-launcher.exe', 'LICENSE', 'README.md', 'CHANGELOG.md')
+$inputShortcuts = [ordered]@{
+    'Play Modern PC.cmd' = 'scripts\Play Modern PC.cmd'
+    'Play VODKA compatibility.cmd' = 'scripts\Play VODKA compatibility.cmd'
+}
+$rootFiles = @('vodka.exe', 'vodka-launcher.exe', 'LICENSE', 'README.md', 'CHANGELOG.md') +
+    @($inputShortcuts.Keys)
 $subfolders = @{
     'linux' = '^((setup|run|common)\.sh|README\.md)$'
     'scripts' = '^get-runtimes\.ps1$'
@@ -390,6 +395,9 @@ $copies = [ordered]@{
     'licenses/D3D12MA-LICENSE.txt' = 'crates\larp-gpu\d3d12ma\LICENSE.txt'
     'licenses/D3D12MA-NOTICES.txt' = 'crates\larp-gpu\d3d12ma\NOTICES.txt'
     'licenses/VI-Ultrawide-CREDITS.txt' = 'crates\larp-ultrawide\CREDITS.txt'
+}
+foreach ($name in $inputShortcuts.Keys) {
+    $copies[$name] = $inputShortcuts[$name]
 }
 
 # A release folder where someone installed runtimes or copied personal data is in use.
@@ -488,7 +496,8 @@ try {
         # custom replacements can share the same directories.
         $uninstallFiles = Join-Path $stage 'uninstall-files.nsh'
         $deletes = foreach ($entryName in $entryNames) {
-            if ($entryName -notmatch '^[a-zA-Z0-9_./-]+$' -or $entryName.Contains('..')) {
+            if (($entryName -notmatch '^[a-zA-Z0-9_./-]+$' -and -not $inputShortcuts.Contains($entryName)) -or
+                $entryName.Contains('..')) {
                 throw "Unexpected package name: $entryName"
             }
             'Delete "$INSTDIR\' + $entryName.Replace('/', '\') + '"'

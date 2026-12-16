@@ -132,6 +132,12 @@ Turn on **Ultrawide** in the launcher's Graphics page (or set `LARP_ULTRAWIDE=1`
 
 ### Native PC Keyboard & Mouse Controls
 
+Choose **LarpCity Modern PC** or **VODKA** under **Settings → Game → Keyboard and Mouse Mapping**. The choice is saved for the next game launch. LarpCity uses the game's **Default** controller preset and the in-game **F10 → Controls** editor. The launcher's **Keybinds** tab edits the VODKA mapping.
+
+On Windows, **Play Modern PC.cmd** and **Play VODKA compatibility.cmd** open the launcher with that mapping for the session. Open **vodka-launcher.exe** directly to use the saved choice.
+
+On this fork, pushes to `modern-pc-input` and `modern-pc-input-0.7.2` build a Windows ZIP and installer under **Actions → Modern PC Windows build**. To publish a prerelease, push a tag named `v<version>-modern-pc.<number>` from the matching branch, for example `v0.7.2-modern-pc.1`.
+
 VODKA ships with native 1:1 raw mouse aiming, context-aware per-seat driving/boat/aircraft controls, surgical native RAGE actions (`H` headlights, `G` quick throw/detonate, `X` swap camera shoulder, `Ctrl` underwater dive, `RMB` drive-by aim without braking, scroll-wheel weapon switching, 0 ms minigame right-stick detection), PC keyboard key-cap / PlayStation button prompts, and a live in-game **`F10 → Controls`** editor (ported from `CNF-Mouse-Keyboard`, `Night6767/NativeKeyboardandMouse`, `Darner`, and `larpcity/larp`, GPL-3.0-or-later).
 
 Keep your current controller scheme. With the default keyboard bindings, use **Shift** to run, **Space** to jump or use the handbrake, **Ctrl** to crouch or lean, **N** for the horn, and **Enter** to confirm menus. For automatic repeated taps, assign **Shift** to **Auto-Sprint Key** and choose **Tap A** under **Sprint Mode**. To mute controller feedback, set **Vibration & Haptics Strength** to **0** in the game's controller settings.

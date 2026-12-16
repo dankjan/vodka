@@ -492,7 +492,7 @@ fn combined(
             return base_movie;
         }
     }
-    // Prepare the five extra driving caps once, shared by the combined
+    // Prepare the extra driving caps once, shared by the combined
     // movies. On a cache hit no font is opened and no movie is redrawn.
     let driving = driving.get_or_init(|| {
         let bound = super::DRIVING_KEYS.get()?;
@@ -703,6 +703,13 @@ fn live_names() -> &'static [Box<[u8]>] {
 fn redirected(name: &[u8]) -> Option<&'static [u8]> {
     if name == LOOK_PROBE {
         return Some(LOOK_MARKERS[look_index(pick())]);
+    }
+    if name == super::STICK_Y_PROBE {
+        let marker = match pick() {
+            Some(Style::KeyCaps) if super::DRIVING_STICK_Y.load(Ordering::Relaxed) => super::STICK_Y_LOOK,
+            style => look_index(style),
+        };
+        return Some(LOOK_MARKERS[marker]);
     }
     if let Some(number) = super::cap_number(name) {
         let marker = match pick() {
@@ -1036,10 +1043,19 @@ mod tests {
         assert_eq!(redirected(&class).map(<[u8]>::to_vec), Some(live));
         want(Some(Style::PlayStation));
         assert_eq!(redirected(LOOK_PROBE), Some(LOOK_MARKERS[2]));
+        use super::super::{STICK_Y_LOOK, STICK_Y_PROBE, show_driving_stick_y};
+        show_driving_stick_y(true);
+        assert_eq!(redirected(STICK_Y_PROBE), Some(LOOK_MARKERS[2]));
         want(Some(Style::KeyCaps));
         assert_eq!(redirected(LOOK_PROBE), Some(LOOK_MARKERS[1]));
+        assert_eq!(redirected(STICK_Y_PROBE), Some(LOOK_MARKERS[STICK_Y_LOOK]));
         want(None);
         assert_eq!(redirected(LOOK_PROBE), Some(LOOK_MARKERS[0]));
+        assert_eq!(redirected(STICK_Y_PROBE), Some(LOOK_MARKERS[0]));
+        show_driving_stick_y(false);
+        want(Some(Style::KeyCaps));
+        assert_eq!(redirected(STICK_Y_PROBE), Some(LOOK_MARKERS[1]));
+        want(None);
         // Other classes, and icons no copy exports, are looked up as asked.
         assert_eq!(redirected(b"platform_xbsx.input_icons.Main"), None);
         assert_eq!(redirected(b"rockstar.input_icons.InputIconV2"), None);

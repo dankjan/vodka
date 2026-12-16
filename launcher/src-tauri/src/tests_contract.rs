@@ -84,7 +84,7 @@ fn empty_config_has_the_windows_wire_defaults() {
             "dlssPreset": "default", "dlssInt8": "off", "rt": "hardware", "mipBias": null,
             "subrenderWorkers": 0, "lazyPipelines": false, "prepareMode": "full",
             "perfOverlay": false, "hidePipelineBanner": false, "autoMinimize": true,
-            "gameLanguage": "auto", "ultrawide": false, "disableNativeMods": false,
+            "gameLanguage": "auto", "inputMode": "modern", "ultrawide": false, "disableNativeMods": false,
             "allowTearing": true, "vsync": false, "asyncCompute": true,
             "weatherFix": false, "rainFix": false, "gpuCrashDiagnostics": false,
             "dsInput": "auto", "dsTriggers": true, "dsTriggerStrength": "strong",
@@ -99,6 +99,17 @@ fn empty_config_has_the_windows_wire_defaults() {
         to_value(serde_json::from_str::<Config>("{}").unwrap()).unwrap(),
         defaults
     );
+}
+
+#[test]
+fn input_mapping_preference_survives_config_round_trip() {
+    let mut config = serde_json::from_str::<Config>("{}").unwrap();
+    assert_eq!(config.launch.input_mode, config::InputMode::Modern);
+    config.launch.input_mode = config::InputMode::Vodka;
+    let wire = to_value(&config).unwrap();
+    assert_eq!(wire["launch"]["inputMode"], "vodka");
+    let restored: Config = serde_json::from_value(wire).unwrap();
+    assert_eq!(restored.launch.input_mode, config::InputMode::Vodka);
 }
 
 #[cfg(windows)]

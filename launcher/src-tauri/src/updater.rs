@@ -502,7 +502,7 @@ fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
     match (first, second) {
         (
             "vodka.exe" | "larp.exe" | "vodka-launcher.exe" | "LICENSE" | "README.md"
-            | "CHANGELOG.md",
+            | "CHANGELOG.md" | "Play Modern PC.cmd" | "Play VODKA compatibility.cmd",
             None,
         ) => Some(clean),
         ("linux", Some(file))
@@ -862,6 +862,16 @@ mod tests {
         }
         for path in ["linux/build.sh", "linux/local.env", "linux/run.sh/extra", "linux/../run.sh"] {
             assert!(super::allowed_release_entry(path).is_none());
+        }
+    }
+
+    #[test]
+    fn portable_zip_only_updates_known_input_shortcuts() {
+        for name in ["Play Modern PC.cmd", "Play VODKA compatibility.cmd"] {
+            assert_eq!(allowed_release_entry(name), Some(PathBuf::from(name)));
+        }
+        for name in ["Play Custom.cmd", "Play Modern PC.cmd:extra", "data/Play Modern PC.cmd"] {
+            assert!(allowed_release_entry(name).is_none());
         }
     }
 

@@ -212,54 +212,59 @@ pub(super) fn build(
             return Ok(child);
         }
     } else {
-        // A moved game folder can leave a stale, automatically saved path (#311).
-        // Only a missing file should fall back. Keep reporting invalid or inaccessible paths.
-        let saved_bindings = !paths.bindings.as_os_str().is_empty()
-            && paths
-                .bindings
-                .try_exists()
-                .context("Checking the key bindings file (Settings -> Keybinds)")?;
-        if saved_bindings {
-            config::validate_path("bindings", &paths.bindings)
-                .context("Key bindings file (Settings -> Keybinds)")?;
-        }
         let data = config::data_dir(&paths.data_dir)?;
         child.env("LARP_DATA_DIR", data);
-        let bindings_file = if saved_bindings {
-            Some(paths.bindings.clone())
-        } else if ctx.inherited("LARP_MNK_BINDINGS").is_some() {
-            None
-        } else if !write {
-            Some(crate::bindings::resolve_path(
-                Path::new(""),
-                &paths.game_dir,
-                &paths.data_dir,
-                root,
-            ))
-        } else {
-            // A stale saved path falls back just like an unset one (#311).
-            crate::bindings::write_resolved(
-                Path::new(""),
-                &paths.game_dir,
-                &paths.data_dir,
-                root,
-                None,
-                |file| {
-                    if !file.is_file()
-                        && let Err(err) = crate::bindings::create_defaults(file)
-                    {
-                        // A simultaneous editor save may have created it first.
-                        if !file.is_file() {
-                            return Err(err);
+        let input_override = std::env::var_os("VODKA_INPUT");
+        let input_mode = launch.input_mode.with_override(input_override.as_deref());
+        child.env("VODKA_INPUT", input_mode.env_value());
+        if input_mode == config::InputMode::Vodka {
+            // A moved game folder can leave a stale, automatically saved path (#311).
+            // Only a missing file should fall back. Keep reporting invalid or inaccessible paths.
+            let saved_bindings = !paths.bindings.as_os_str().is_empty()
+                && paths
+                    .bindings
+                    .try_exists()
+                    .context("Checking the key bindings file (Settings -> Keybinds)")?;
+            if saved_bindings {
+                config::validate_path("bindings", &paths.bindings)
+                    .context("Key bindings file (Settings -> Keybinds)")?;
+            }
+            let bindings_file = if saved_bindings {
+                Some(paths.bindings.clone())
+            } else if ctx.inherited("LARP_MNK_BINDINGS").is_some() {
+                None
+            } else if !write {
+                Some(crate::bindings::resolve_path(
+                    Path::new(""),
+                    &paths.game_dir,
+                    &paths.data_dir,
+                    root,
+                ))
+            } else {
+                // A stale saved path falls back just like an unset one (#311).
+                crate::bindings::write_resolved(
+                    Path::new(""),
+                    &paths.game_dir,
+                    &paths.data_dir,
+                    root,
+                    None,
+                    |file| {
+                        if !file.is_file()
+                            && let Err(err) = crate::bindings::create_defaults(file)
+                        {
+                            // A simultaneous editor save may have created it first.
+                            if !file.is_file() {
+                                return Err(err);
+                            }
                         }
-                    }
-                    Ok(file.to_owned())
-                },
-            )
-            .ok()
-        };
-        if let Some(bindings) = bindings_file {
-            child.env("LARP_MNK_BINDINGS", bindings);
+                        Ok(file.to_owned())
+                    },
+                )
+                .ok()
+            };
+            if let Some(bindings) = bindings_file {
+                child.env("LARP_MNK_BINDINGS", bindings);
+            }
         }
         child.env("LARP_OVERLAY_THEME", overlay_theme_env(&config.theme));
     }

@@ -179,11 +179,18 @@ pub fn run(
             Fixed(Style),
             Off,
         }
+        let modern = larp_hle::modules::gameinput::modern_pc();
+        let enabled = if modern {
+            larp_hle::modules::gameinput::mouse::mnk_enabled()
+        } else {
+            mnk::enabled()
+        };
         let selected = match env_style.as_deref() {
             Some("0" | "off" | "xbox" | "none") => SelectedPrompts::Off,
             Some("playstation" | "ps" | "dualsense") => SelectedPrompts::Fixed(Style::PlayStation),
             Some("keys" | "keycaps" | "keyboard" | "kb") => SelectedPrompts::Fixed(Style::KeyCaps),
             Some("auto") => SelectedPrompts::Auto,
+            _ if modern => SelectedPrompts::Auto,
             _ => match mnk::prompt_mode() {
                 PromptMode::Auto => SelectedPrompts::Auto,
                 PromptMode::Keys => SelectedPrompts::Fixed(Style::KeyCaps),
@@ -191,8 +198,13 @@ pub fn run(
                 PromptMode::Xbox => SelectedPrompts::Off,
             },
         };
-        if mnk::enabled() {
-            larp_game::prompts::use_bound_keys(mnk::bound_keys());
+        if enabled {
+            let bindings = if modern {
+                larp_hle::modules::gameinput::mouse::bound_keys()
+            } else {
+                mnk::bound_keys()
+            };
+            larp_game::prompts::use_bound_keys(bindings);
         }
         if let Some(b) = larp_game::identify(&hash) {
             match selected {
@@ -201,7 +213,7 @@ pub fn run(
                         Some(Style::PlayStation)
                     } else if larp_hle::modules::gameinput::xinput_connected() {
                         None
-                    } else if mnk::enabled() {
+                    } else if enabled {
                         Some(Style::KeyCaps)
                     } else {
                         None
@@ -292,9 +304,14 @@ pub fn run(
     crate::hooks::stream_pager(&hash, image.base(), stream_budget.map(|mb| mb << 20)).map_err(anyhow::Error::msg)?;
     crate::mips::install(&hash, image.base()).map_err(anyhow::Error::msg)?;
     crate::hooks::streamed_final(&hash, image.base());
-    larp_hle::mouselook::install_for(&hash, image.base());
-    larp_hle::vehicle::install_for(&hash, image.base());
-    larp_hle::native_actions::install_for(&hash, image.base());
+    if larp_hle::modules::gameinput::modern_pc() {
+        // SAFETY: this is the mapped image for this hash, before the title runs.
+        unsafe { larp_hle::modules::gameinput::install_modern_input(&hash, image.base()) };
+    } else {
+        larp_hle::mouselook::install_for(&hash, image.base());
+        larp_hle::vehicle::install_for(&hash, image.base());
+        larp_hle::native_actions::install_for(&hash, image.base());
+    }
     crate::hooks::render_phases(&hash, image.base());
     crate::hooks::render_phases_create(&hash, image.base());
     crate::hooks::reflex(&hash, image.base());

@@ -178,6 +178,13 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'inputMode',
+    label: 'Keyboard and Mouse Mapping',
+    description: 'Edit LarpCity keys in-game with F10 and VODKA keys in the Keybinds tab.',
+    control: 'select',
+    choices: [['modern', 'LarpCity Modern PC'], ['vodka', 'VODKA']],
+  },
+  {
     key: 'gameLanguage',
     label: 'Game Language',
     description: '',
@@ -525,7 +532,7 @@ export const upscalingTabFields: string[] = [
 ]
 
 /** Game & everyday paths tab (launch preference + core user directories). */
-export const gameTabLaunchFields: string[] = ['gameLanguage', 'autoMinimize', 'skipIntro', 'weatherFix', 'rainFix', 'rain_fix']
+export const gameTabLaunchFields: string[] = ['inputMode', 'gameLanguage', 'autoMinimize', 'skipIntro', 'weatherFix', 'rainFix', 'rain_fix']
 export const gameTabPathKeys: (keyof Paths)[] = ['gameDir', 'larpExe', 'dataDir', 'cacheDir', 'bindings']
 
 /** Advanced tuning fields moved cleanly out of everyday tabs. */
