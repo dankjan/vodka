@@ -3606,13 +3606,51 @@ fn dpad_up_held(cfg: &Bindings, keys: &[KeyState], mb: u32) -> bool {
         .any(|&(vk, bit)| bit == UP && bound_vk_held(keys, mb, vk))
 }
 
-/// D-pad Up opens conversation choices, Down opens the camera selector, and
-/// Right opens character and partner commands. All can ask for Xbox X.
-fn driving_handbrake_active(
-    cfg: &Bindings, keys: &[KeyState], mb: u32, driving: bool, cinematic: bool,
+fn mouse_button_claimed(
+    cfg: &Bindings, vk: u8, direct_active: bool, in_vehicle: bool, handbrake_active: bool,
 ) -> bool {
-    driving && !cinematic && cfg.handbrake_vk != 0
-        && !cfg.buttons.iter().any(|&(vk, bit)| matches!(bit, UP | DOWN | RIGHT) && bound_vk_held(keys, mb, vk))
+    cfg.buttons.iter().any(|&(k, _)| k == vk)
+        || cfg.focus_vks.contains(&vk)
+        || (handbrake_active && cfg.handbrake_vk == vk)
+        || (direct_active && cfg.right_stick_mouse_vk == vk)
+        || cfg.left_trigger_vk == vk
+        || cfg.right_trigger_vk == vk
+        || cfg.walk_vks.contains(&vk)
+        || cfg.soft_trigger_vks.contains(&vk)
+        || cfg.left_drag_vks.contains(&vk)
+        || cfg.right_drag_vks.contains(&vk)
+        || [
+            &cfg.right_stick_up,
+            &cfg.right_stick_down,
+            &cfg.right_stick_left,
+            &cfg.right_stick_right,
+        ]
+        .iter()
+        .any(|vks| vks.contains(&vk))
+        || is_move_vk(cfg, vk)
+        || (in_vehicle
+            && (cfg.horn_vks.contains(&vk)
+                || cfg.radio_vks.contains(&vk)
+                || cfg.headlights_vks.contains(&vk)))
+}
+
+/// Return the vehicle shortcut and handbrake overrides for both prompts and input.
+fn vehicle_button_overrides(
+    cfg: &Bindings, keys: &[KeyState], mb: u32, driving: bool, cinematic: bool, direct_active: bool,
+) -> (bool, bool) {
+    // The loadout needs LB + X for healing, including on the first poll before
+    // the radial HUD appears. The HUD flag alone also covers the radio wheel.
+    if !driving || lb_key_held(cfg, keys, mb) {
+        return (false, false);
+    }
+    // D-pad Up, Down and Right can also open prompts requiring Xbox X.
+    let handbrake = !cinematic && cfg.handbrake_vk != 0
+        && !cfg.buttons.iter().any(|&(vk, bit)| matches!(bit, UP | DOWN | RIGHT) && bound_vk_held(keys, mb, vk));
+    // Mouse4 defaults to LB only when no explicit action claims that button.
+    if mb & MB_X1 != 0 && !mouse_button_claimed(cfg, 0x05, direct_active, true, handbrake) {
+        return (false, false);
+    }
+    (true, handbrake)
 }
 
 fn vehicle_key_caps(handbrake_active: bool, horn_active: bool) -> larp_game::prompts::KeyCapLayout {
@@ -3635,7 +3673,8 @@ fn eval_buttons(
     // While the weapon / item wheel key (LB, Tab) is held they keep their on-foot action
     // there too: the wheel's "next panel" prompt is RB (Q), which the radio key would
     // otherwise turn into D-pad Left, so Tab + Q could not switch panels on a bike or in a car.
-    let in_vehicle = driving && !lb_key_held(cfg, keys, mb);
+    let (in_vehicle, handbrake_active) =
+        vehicle_button_overrides(cfg, keys, mb, driving, cinematic, direct_active);
     // At the wheel Shift / Ctrl lean, and the configurable handbrake key (default
     // Space) acts as Xbox A handbrake instead of its on-foot binding — yielding
     // back to its on-foot binding (Xbox X) in Cinematic Camera so holding Space
@@ -3646,7 +3685,6 @@ fn eval_buttons(
     let lean_key = is_lean_key;
     let lean_active = driving && !cinematic;
     let conversation_held = lean_active && dpad_up_held(cfg, keys, mb);
-    let handbrake_active = driving_handbrake_active(cfg, keys, mb, driving, cinematic);
     let mut buttons = cfg
         .buttons
         .iter()
@@ -3683,31 +3721,7 @@ fn eval_buttons(
         buttons |= LEFT_STICK | RIGHT_STICK;
     }
 
-    let mouse_claimed = |vk: u8| {
-        cfg.buttons.iter().any(|&(k, _)| k == vk)
-            || cfg.focus_vks.contains(&vk)
-            || (handbrake_active && cfg.handbrake_vk == vk)
-            || (direct_active && cfg.right_stick_mouse_vk == vk)
-            || cfg.left_trigger_vk == vk
-            || cfg.right_trigger_vk == vk
-            || cfg.walk_vks.contains(&vk)
-            || cfg.soft_trigger_vks.contains(&vk)
-            || cfg.left_drag_vks.contains(&vk)
-            || cfg.right_drag_vks.contains(&vk)
-            || [
-                &cfg.right_stick_up,
-                &cfg.right_stick_down,
-                &cfg.right_stick_left,
-                &cfg.right_stick_right,
-            ]
-            .iter()
-            .any(|vks| vks.contains(&vk))
-            || is_move_vk(cfg, vk)
-            || (in_vehicle
-                && (cfg.horn_vks.contains(&vk)
-                    || cfg.radio_vks.contains(&vk)
-                    || cfg.headlights_vks.contains(&vk)))
-    };
+    let mouse_claimed = |vk| mouse_button_claimed(cfg, vk, direct_active, in_vehicle, handbrake_active);
     if mb & MB_MIDDLE != 0 && !mouse_claimed(0x04) {
         buttons |= RIGHT_STICK;
     }
@@ -4438,10 +4452,9 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
     }
 
     let cinematic = driving && crate::modern_vehicle::uses_camera_or_menu_controls();
-    vehicle_key_caps(
-        driving_handbrake_active(&cfg, keys, mb, driving, cinematic),
-        driving && !cfg.horn_vks.is_empty() && !lb_key_held(&cfg, keys, mb),
-    ).show();
+    let (vehicle_shortcuts, handbrake) =
+        vehicle_button_overrides(&cfg, keys, mb, driving, cinematic, direct_active);
+    vehicle_key_caps(handbrake, vehicle_shortcuts && !cfg.horn_vks.is_empty()).show();
     if !driving {
         WHEEL_PHONE.lock().unwrap_or_else(|e| e.into_inner()).step(Instant::now(), false, false, false, false);
     }
@@ -5924,6 +5937,38 @@ mod tests {
     }
 
     #[test]
+    fn driver_loadout_uses_x_for_heal_and_restores_handbrake_on_release() {
+        let cfg = build_bindings(&preset_entries(Profile::Modern));
+        let (tab, space) = (ks(0x09), ks(0x20));
+        for wheel_open in [false, true] {
+            for (key, action) in [(space, X), (ks(b'F'), Y), (ks(b'Q'), RIGHT_SHOULDER)] {
+                let keys = [tab, key];
+                let mut buttons = eval_buttons(&cfg, &keys, 0, true, false, false);
+                let (mut lt, mut rt, mut ly) = (0.0, 0.0, 0.0);
+                apply_driving_overrides(
+                    &cfg, &keys, 0, wheel_open, false, &mut buttons, &mut lt, &mut rt, &mut ly,
+                );
+                assert_eq!(buttons, LEFT_SHOULDER | action);
+            }
+        }
+        assert_eq!(eval_buttons(&cfg, &[tab], 0, true, false, false), LEFT_SHOULDER);
+        assert_eq!(eval_buttons(&cfg, &[space], 0, true, false, false), A);
+        assert_eq!(eval_buttons(&cfg, &[tab, space], 0, false, false, false), LEFT_SHOULDER | X);
+    }
+
+    #[test]
+    fn driver_loadout_respects_remapped_keys_and_mouse_buttons() {
+        let cfg = build_bindings(&parse_ini_text("weapon_wheel = T, MOUSE5\njump = Z\nhandbrake = Z\n"));
+        assert_eq!(eval_buttons(&cfg, &[ks(b'T'), ks(b'Z')], 0, true, false, false), LEFT_SHOULDER | X);
+        assert_eq!(eval_buttons(&cfg, &[ks(b'Z')], MB_X2, true, false, false), LEFT_SHOULDER | X);
+        assert_eq!(eval_buttons(&cfg, &[ks(b'Z')], 0, true, false, false), A);
+        let cfg = build_bindings(&preset_entries(Profile::Modern));
+        assert_eq!(eval_buttons(&cfg, &[ks(0x20)], MB_X1, true, false, false), LEFT_SHOULDER | X);
+        let cfg = build_bindings(&parse_ini_text("horn = MOUSE4\n"));
+        assert_eq!(eval_buttons(&cfg, &[ks(0x20)], MB_X1, true, false, false), LEFT_STICK | A);
+    }
+
+    #[test]
     fn driver_can_hold_character_select_and_press_x_for_partner_commands() {
         let cfg = build_bindings(&parse_ini_text("profile = modern\n"));
         for right in [b'E', 0x27, b'4'] {
@@ -5979,13 +6024,14 @@ mod tests {
 
         for (held, driving, cinematic, cap) in [
             (&[][..], true, false, Some(6)),
+            (&[ks(0x09)][..], true, false, None),
             (&[ks(0x26)][..], true, false, None),
             (&[ks(b'E')][..], true, false, None),
             (&[ks(0x28)][..], true, false, None),
             (&[][..], true, true, None),
             (&[][..], false, false, None),
         ] {
-            let active = driving_handbrake_active(&cfg, held, 0, driving, cinematic);
+            let (_, active) = vehicle_button_overrides(&cfg, held, 0, driving, cinematic, false);
             let layout = vehicle_key_caps(active, false);
             assert_eq!(layout.driving_label(6), cap);
             assert_eq!(layout.driving_label(7), None);
