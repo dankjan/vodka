@@ -1,6 +1,9 @@
 // Full Japanese (ja) launcher translations for VODKA.
 // English source text is the fallback and the lookup key. Keep numbered placeholders ({0}, {1}, ...) intact.
 export default {
+  "Keyboard and Mouse Mapping": "キーボードとマウスのキー割り当て",
+  "Edit LarpCity keys in-game with F10 and VODKA keys in the Keybinds tab.": "LarpCity のキーはゲーム内で F10 を押して変更できます。VODKA のキーはキー割り当てタブで変更できます。",
+  "LarpCity Modern PC": "LarpCity Modern PC",
   "Approx. VRAM fit": "VRAM 使用量の目安",
   "{0} / {1} GB usable": "{0} / {1} GB（使用可能）",
   "Heavy VRAM": "VRAM 負荷大",
